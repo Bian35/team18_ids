@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+
+{# Shade each matrix cell by its share of the actual class. #}
+{% macro matrix_cell(count, row_total, name) -%}
+  {% set rate = count / row_total if row_total else 0 %}
+  {# These thresholds control the shading only. #}
+  {% if rate >= 0.7 %}{% set level = 3 %}{% elif rate >= 0.35 %}{% set level = 2 %}
+  {% elif rate >= 0.05 %}{% set level = 1 %}{% else %}{% set level = 0 %}{% endif %}
+  <div class="cell heat-{{ level }}" data-tip="{{ name }}: {{ count|thousands }} of {{ row_total|thousands }} ({{ rate|percent }})">
+    <strong>{{ count|thousands }}</strong>
+    <span>{{ name }}</span>
+    <small>{{ rate|percent }} of row</small>
+  </div>
+{%- endmacro %}
+
+{% block content %}
+<main class="page">
+  <section class="intro">
+    <p class="eyebrow">CIC-IDS2017 · Tuesday · Team 18</p>
+    <h1>Network intrusion dashboard</h1>
+    <p class="lead">
+      A Random Forest classifies each saved network flow record as normal (0) or attack (1).
+      Select a demo or choose a CSV from your computer, then click Analyse file.
+    </p>
+  </section>
+
+  {# The preset and upload controls share a single multipart form. #}
+  <form class="card toolbar" id="demo-form" action="{{ url_for('web.analyse') }}"
+        method="post" enctype="multipart/form-data" autocomplete="off">
+    <div class="field">
+      <label for="demo">Demo file</label>
+      <select id="demo" name="demo">
+        <option value="">Select a demo file</option>
+        {% for key, info in demo_files.items() %}
+        <option value="{{ key }}" data-file="{{ info[1].name }}" {% if key == selected %}selected{% endif %}>{{ info[0] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <span class="divider">or</span>
+    <label class="button file-picker">
+      {{ icon("upload") }} Upload CSV
+      {# The file picker suggests CSV files. The server checks the extension, contents and values. #}
+      <input type="file" id="csv-file" name="file" accept=".csv" aria-describedby="file-help">
+    </label>
+    <button class="button primary" id="analyse" type="submit">{{ icon("play") }} Analyse file</button>
+    {% if result %}
+    <a class="button" id="export" href="{{ url_for('web.export_predictions', demo=selected) }}">{{ icon("download") }} Export predictions</a>
+    {% endif %}
+    <p class="hint" id="file-help">{{ icon("lock") }} Use one of the four CSV inputs in data/demo/. Files stay on this computer.</p>
+  </form>
+
+  <section class="card pending" id="pending" role="status" {% if result or error %}hidden{% endif %}>
+    {{ icon("file") }}
+    <div>
+      <h2 id="pending-file">No file selected</h2>
+      <p id="pending-message">Choose a file to see its name here before analysis.</p>
+    </div>
+  </section>
+
+  {# A new selection hides the previous result or error while the saved evaluation stays visible. #}
+  {% if result or error %}
+  <div id="analysis">
+  {% if error %}
+  <div class="error-banner" role="alert">
+    {{ icon("error") }}
+    <div>
+      <strong>This file was rejected{% if uploaded %} · {{ uploaded }}{% endif %}</strong>
+      <p id="error">{{ error }}</p>
+    </div>
+  </div>
+  {% endif %}
+
+  {# A dash means the result is unavailable. Zero is a count from a completed analysis. #}
+  <section class="stats" aria-label="Prediction counts">
+    <article class="card stat">
+      <p class="stat-label">{{ icon("file") }} Total records</p>
+      <p class="stat-value" id="total">{{ result.total|thousands if result else "—" }}</p>
+      <p class="stat-note">{{ result.file if result else "No valid file analysed" }}</p>
+    </article>
+    <article class="card stat">
+      <p class="stat-label"><i class="swatch normal"></i> Predicted normal</p>
+      <p class="stat-value" id="normal">{{ result.normal|thousands if result else "—" }}</p>
+      <p class="stat-note">Prediction = 0</p>
+    </article>
+    <article class="card stat">
+      <p class="stat-label"><i class="swatch attack"></i> Predicted attack</p>
+      <p class="stat-value" id="attack">{{ result.attack|thousands if result else "—" }}</p>
+      <p class="stat-note">Prediction = 1 · listed as alerts below</p>
+    </article>
+  </section>
+
+  <section class="columns">
+    <article class="card">
+      <header class="card-head">
+        <h2>Alerts</h2>
+        {% if result %}<span class="pill">{{ result.attack|thousands }} predicted attacks</span>{% endif %}
+      </header>
+      <div class="search">
+        {{ icon("search") }}
+        <input id="search" type="search" inputmode="numeric" autocomplete="off"
+               placeholder="Find a record number" aria-label="Find a record number">
+      </div>
+      <div class="table-wrap alerts-wrap">
+        <table class="alerts">
+          <thead><tr><th>Record</th><th>Prediction</th><th>Status</th></tr></thead>
+          <tbody>
+            {# Keep the original record numbers when filtering the alert table. #}
+            {% if result %}{% for row in result.alerts %}
+            <tr data-record="{{ row.record }}">
+              <td>#{{ row.record }}</td>
+              <td>{{ row.prediction }}</td>
+              <td><span class="badge">{{ icon("alert") }} Attack</span></td>
+            </tr>
+            {% endfor %}{% endif %}
+          </tbody>
+        </table>
+      </div>
+      <p class="empty" {% if result and result.attack %}hidden{% endif %}>
+        {% if result %}No attacks were predicted in this file.{% else %}No predictions to show.{% endif %}
+      </p>
+      <p class="empty" id="no-match" hidden>No alert has that record number.</p>
+    </article>
+
+    <article class="card">
+      <header class="card-head"><h2>Prediction split</h2></header>
+      {% if result %}
+        {# Each segment shows a share of the predictions for the current file. #}
+        {% set normal_share = result.normal / result.total %}
+        {% set attack_share = result.attack / result.total %}
+        <div class="split-bar" role="img"
+             aria-label="{{ result.normal }} predicted normal ({{ normal_share|percent }}) and {{ result.attack }} predicted attack ({{ attack_share|percent }})">
+          {% if result.normal %}
+          <span class="segment normal" data-value="{{ result.normal }}"
+                data-tip="Predicted normal: {{ result.normal|thousands }} records ({{ normal_share|percent }})">
+            {% if normal_share >= 0.12 %}{{ "%.0f"|format(normal_share * 100) }}%{% endif %}
+          </span>
+          {% endif %}
+          {% if result.attack %}
+          <span class="segment attack" data-value="{{ result.attack }}"
+                data-tip="Predicted attack: {{ result.attack|thousands }} records ({{ attack_share|percent }})">
+            {% if attack_share >= 0.12 %}{{ "%.0f"|format(attack_share * 100) }}%{% endif %}
+          </span>
+          {% endif %}
+        </div>
+        <ul class="legend">
+          <li><i class="swatch normal"></i> Predicted normal</li>
+          <li><i class="swatch attack"></i> Predicted attack</li>
+        </ul>
+      {% else %}
+        <div class="split-bar empty-bar"></div>
+        <p class="muted">No predictions because the file was rejected.</p>
+      {% endif %}
+      <dl class="facts">
+        <dt>Input file</dt><dd>{{ result.file if result else "—" }}</dd>
+        <dt>Analysed at</dt><dd>{{ result.analyzed_at[11:19] ~ " UTC" if result else "—" }}</dd>
+        <dt>Model</dt><dd>Random Forest · {{ feature_count }} input features</dd>
+        <dt>Answer labels</dt><dd>Not in the input file</dd>
+      </dl>
+    </article>
+  </section>
+
+  </div>
+  {% endif %}
+
+  {# The scores below come from metrics.json, computed on the labelled test set. #}
+  {% if evaluation %}
+  {% set forest = evaluation.models["Random forest"] %}
+  {% set normal_total = forest.tn + forest.fp %}
+  {% set attack_total = forest.fn + forest.tp %}
+  <section class="evaluation" aria-labelledby="evaluation-title">
+    <header class="section-head">
+      <h2 id="evaluation-title">Model evaluation</h2>
+      <p>Saved results for the held-out test set: {{ evaluation.test_rows|thousands }} records
+        ({{ normal_total|thousands }} normal, {{ attack_total|thousands }} attack), never used for training.
+        Attack = 1 is the positive class.</p>
+    </header>
+
+    <div class="columns">
+      <article class="card">
+        <h3>Baseline vs Random Forest</h3>
+        <div class="table-wrap">
+          <table class="metrics">
+            <thead><tr><th>Model</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1</th></tr></thead>
+            <tbody>
+              {% for name, scores in evaluation.models.items() %}
+              <tr>
+                <th scope="row">{{ name }}</th>
+                <td>{{ scores.accuracy|percent }}</td>
+                <td>{{ scores.precision|percent }}</td>
+                <td>{{ scores.recall|percent }}</td>
+                <td>{{ scores.f1|percent }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="footnote">{{ evaluation.undefined_scores }}</p>
+        <p class="footnote">The baseline's high accuracy comes from class imbalance: it detects no attacks at all.</p>
+      </article>
+
+      <article class="card">
+        <h3>Random Forest confusion matrix</h3>
+        <div class="matrix" role="table" aria-label="Confusion matrix">
+          <div class="corner" role="presentation"></div>
+          <div class="col-head" role="columnheader">Predicted normal</div>
+          <div class="col-head" role="columnheader">Predicted attack</div>
+          <div class="row-head" role="rowheader">Actual normal</div>
+          {# Each row uses its own class total. The bottom-right percentage is attack recall. #}
+          {{ matrix_cell(forest.tn, normal_total, "True negative") }}
+          {{ matrix_cell(forest.fp, normal_total, "False alarm") }}
+          <div class="row-head" role="rowheader">Actual attack</div>
+          {{ matrix_cell(forest.fn, attack_total, "Missed attack") }}
+          {{ matrix_cell(forest.tp, attack_total, "True positive") }}
+        </div>
+        <p class="footnote">Shading shows each count's share of its actual class (row); the printed numbers are exact.</p>
+      </article>
+    </div>
+
+    <div class="notes">
+      <article class="card note">
+        <h3>False alarms</h3>
+        <p><strong>{{ forest.fp|thousands }}</strong> of {{ normal_total|thousands }} normal records were flagged.
+          Zero in the test set does not mean zero in practice: the 95% upper bound is
+          {{ forest.false_alarm_upper_95|percent }}{% if evaluation.source_normal_flows %},
+          up to about {{ (evaluation.source_normal_flows * forest.false_alarm_upper_95)|round|int|thousands }}
+          false alarms on a day like Tuesday{% endif %}.</p>
+      </article>
+      <article class="card note">
+        <h3>Missed attacks</h3>
+        <p><strong>{{ forest.fn|thousands }}</strong> of {{ attack_total|thousands }} attacks were missed
+          ({{ forest.miss_rate|percent }}).
+          {# Show up to three examples while keeping the total for the full test set. #}
+          {% for item in evaluation.errors.missed[:3] %}
+            {{ item.type or "Attack" }} flow: {{ item.packets }} packets, {{ item.payload_bytes }} payload bytes.
+          {% endfor %}
+          {% if evaluation.errors.by_attack_type %}
+          Detected:
+          {% for name, item in evaluation.errors.by_attack_type.items() %}{{ name }} {{ item.detected }}/{{ item.total }}{% if not loop.last %}, {% endif %}{% endfor %}.
+          {% endif %}</p>
+      </article>
+      <article class="card note">
+        <h3>Limitations</h3>
+        <ul>
+          {% for item in evaluation.limitations %}<li>{{ item }}</li>{% endfor %}
+        </ul>
+      </article>
+    </div>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% from "icons.html" import icon %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Team 18 · Network IDS</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{{ url_for('web.dashboard') }}">
+        <span class="brand-mark">{{ icon("shield") }}</span>
+        <span>
+          <strong>Network IDS</strong>
+          <small>Team 18 · SCC.252</small>
+        </span>
+      </a>
+      {# The header summarises the settings for the local demo. #}
+      <ul class="safety-chips" aria-label="Safety settings">
+        <li>{{ icon("check") }} Local only (127.0.0.1)</li>
+        <li>{{ icon("check") }} Debug off</li>
+        <li>{{ icon("check") }} Approved CSVs only</li>
+      </ul>
+    </div>
+  </header>
+  {# The dashboard supplies the page content inside this shared layout. #}
+  {% block content %}{% endblock %}
+  <footer class="footer">
+    Read-only analysis of saved CIC-IDS2017 CSV files. The app never captures traffic,
+    blocks connections or sends data off this computer. Alerts are for human review.
+  </footer>
+  {# Defer the script until the browser has parsed the form and tables. #}
+  <script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
+</body>
+</html>

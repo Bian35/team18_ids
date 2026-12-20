@@ -1,0 +1,31 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local data, trained models and generated results
+/data/
+/models/
+/reports/
+*.csv
+*.joblib
+
+# Coursework submissions and archives
+/dist/
+/submission/
+*.zip
+
+# Local settings and development tools
+.env
+.env.*
+.idea/
+.vscode/
+.github/modernize/.runtime/
+.DS_Store
+Thumbs.db
